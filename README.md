@@ -1,29 +1,33 @@
-# 🧠 Cognify Studio AI — Multimodal NotebookLM Alternative
+# Notebook Studio — Gemini Study Workspace
 
-**Cognify Studio AI** is an open-source, AI-powered research and learning workspace inspired by Google's NotebookLM. Built with **Streamlit** and powered by **Google AI Studio (Gemini 2.5 Flash)**, it transforms static PDFs and notes into interactive audio podcasts, visual mind-maps, infographics, flashcards, video storyboards, and quizzes.
+A modular, NotebookLM-inspired study and research web application built with **Streamlit** and the official **Google GenAI SDK (`google-genai`)**. Add documents, YouTube links, and articles, ask grounded questions, switch output languages dynamically, and generate summaries, flashcards, quizzes, interactive charts, and video storyboards/slideshows.
 
-## ✨ Key Features
+## Features
 
-- **📚 Multi-Source Knowledge Base:** Upload multiple PDFs or paste raw text/articles.
-- **💬 Grounded AI Research Chat:** Ask questions in English or Urdu and get answers strictly grounded in your uploaded sources, plus one-click *Executive Summaries* and *ELI5 (Explain Like I'm 5)* modes.
-- **🎧 AI Audio Podcast Generator:** Converts your documents into a lively two-host dialogue with playable and downloadable **MP3 audio**.
-- **📊 Graphs & Infographics:** Generates interactive **Mermaid.js Mind-Maps** and **Plotly Data Infographics**.
-- **🗂️ Smart Flashcards:** Active-recall Q&A cards with flip-to-reveal answers.
-- **🎬 Video Script & Visual Storyboard:** Scene-by-scene narration scripts paired with AI visual generation prompts.
-- **🎯 Socratic Mastery Quiz:** Auto-generated multiple-choice tests with instant explanations.
+- **Multi-Source Ingestion:**
+  - Upload **PDF** (`.pdf`), **Text** (`.txt`), **Markdown** (`.md`), **CSV / Excel** (`.csv`, `.xlsx`, `.xls`), and **Word** (`.docx`) files.
+  - Add **YouTube** video links to extract available transcripts/captions (with clear fallback guidance if captions are disabled).
+  - Add **Website / Article URLs** to extract clean readable text.
+  - Manage sources in the sidebar with word/character counts, individual removal, or full reset.
+- **Dynamic Output Language Switching:**
+  - Generate outputs in **English**, **Urdu / اردو**, **Spanish / Español**, **Arabic / العربية**, **French / Français**, **German / Deutsch**, **Hindi / हिन्दी**, or any **Custom** language.
+- **NotebookLM-Style Studio Workspace:**
+  - **Chat & Q&A:** Grounded answers referencing your added sources.
+  - **Summary:** Executive summary, key takeaways, core concepts, and bulleted highlights.
+  - **Flashcards:** Interactive study cards with category/difficulty tags, answer reveal, previous/next navigation, and JSON export.
+  - **Quiz:** Interactive multiple-choice practice quiz with instant answer checking, explanations, and score tracking.
+  - **Graphs & Charts:** Interactive Plotly charts built from extracted numbers/metrics—or structured theme/concept weights when sources are qualitative.
+  - **Video:** Scene-by-scene explainer video script & storyboard (visual direction, slide points, narration) with Markdown export and slideshow MP4 generation when video encoding dependencies are available.
 
-## 🚀 Quick Deployment on Streamlit Cloud
+## Model Selection & Free-Tier Note
 
-1. **Fork or Upload** this repository (`app.py`, `requirements.txt`, `README.md`) to your **GitHub** account.
-2. Go to [share.streamlit.io](https://share.streamlit.io/) and sign in with GitHub.
-3. Click **"New app"**, select your repository, and set the main file path to `app.py`.
-4. Click **Deploy!**
-5. Once live, enter your free API key from [Google AI Studio](https://aistudio.google.com/) in the app's sidebar.
+The app defaults to `gemini-2.5-flash` and lets you switch to `gemini-2.5-flash-lite` or `gemini-2.5-pro` in the sidebar, with automatic fallback to `gemini-2.5-flash` if another model is unavailable or hits a rate limit.
 
-## 🛠️ Local Installation
+Because Gemini model availability, rate limits, and free-tier quotas in Google AI Studio can evolve over time, check the official **Google AI Studio / Gemini API documentation** for the latest active model IDs and free-tier limits before deploying.
 
-```bash
-git clone [https://github.com/your-username/cognify-studio-ai.git](https://github.com/your-username/cognify-studio-ai.git)
-cd cognify-studio-ai
-pip install -r requirements.txt
-streamlit run app.py
+## Local Setup
+
+1. **Clone the repository:**
+   ```bash
+   git clone <your-repo-url>
+   cd <your-repo-folder>
