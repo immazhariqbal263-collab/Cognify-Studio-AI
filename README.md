@@ -4,30 +4,16 @@ A modular, NotebookLM-inspired study and research web application built with **S
 
 ## Features
 
-- **Multi-Source Ingestion:**
-  - Upload **PDF** (`.pdf`), **Text** (`.txt`), **Markdown** (`.md`), **CSV / Excel** (`.csv`, `.xlsx`, `.xls`), and **Word** (`.docx`) files.
-  - Add **YouTube** video links to extract available transcripts/captions (with clear fallback guidance if captions are disabled).
-  - Add **Website / Article URLs** to extract clean readable text.
-  - Manage sources in the sidebar with word/character counts, individual removal, or full reset.
-- **Dynamic Output Language Switching:**
-  - Generate outputs in **English**, **Urdu / اردو**, **Spanish / Español**, **Arabic / العربية**, **French / Français**, **German / Deutsch**, **Hindi / हिन्दी**, or any **Custom** language.
-- **NotebookLM-Style Studio Workspace:**
-  - **Chat & Q&A:** Grounded answers referencing your added sources.
-  - **Summary:** Executive summary, key takeaways, core concepts, and bulleted highlights.
-  - **Flashcards:** Interactive study cards with category/difficulty tags, answer reveal, previous/next navigation, and JSON export.
-  - **Quiz:** Interactive multiple-choice practice quiz with instant answer checking, explanations, and score tracking.
-  - **Graphs & Charts:** Interactive Plotly charts built from extracted numbers/metrics—or structured theme/concept weights when sources are qualitative.
-  - **Video:** Scene-by-scene explainer video script & storyboard (visual direction, slide points, narration) with Markdown export and slideshow MP4 generation when video encoding dependencies are available.
+- **Multi-Source Ingestion:** Upload **PDF**, **TXT**, **Markdown**, **CSV/Excel**, **DOCX**, **YouTube** transcripts, and **Website** articles with word/character counts and source management.
+- **Dynamic Output Language Switching:** Generate outputs in **English**, **Urdu / اردو**, **Spanish / Español**, **Arabic / العربية**, **French / Français**, **German / Deutsch**, **Hindi / हिन्दी**, or any **Custom** language.
+- **Studio Workspace:** Grounded **Chat & Q&A**, **Summary**, **Flashcards** (with JSON export), **Quiz** (with instant scoring and explanations), **Graphs & Charts** (Plotly charts from extracted metrics or qualitative concept weights), and **Video** (scene-by-scene storyboard, Markdown export, and MP4 slide video).
 
 ## Model Selection & Free-Tier Note
 
-The app defaults to `gemini-2.5-flash` and lets you switch to `gemini-2.5-flash-lite` or `gemini-2.5-pro` in the sidebar, with automatic fallback to `gemini-2.5-flash` if another model is unavailable or hits a rate limit.
+Defaults to `gemini-2.5-flash` with UI selection for `gemini-2.5-flash-lite` and `gemini-2.5-pro`, plus automatic fallback to `gemini-2.5-flash`. Check Google AI Studio documentation for current model availability and free-tier quotas.
 
-Because Gemini model availability, rate limits, and free-tier quotas in Google AI Studio can evolve over time, check the official **Google AI Studio / Gemini API documentation** for the latest active model IDs and free-tier limits before deploying.
+## Local Setup & Deployment
 
-## Local Setup
-
-1. **Clone the repository:**
+1. Install dependencies:
    ```bash
-   git clone <your-repo-url>
-   cd <your-repo-folder>
+   pip install -r requirements.txt
