@@ -3,6 +3,7 @@ import re
 from io import BytesIO
 from google import genai
 from gtts import gTTS
+from gtts.lang import tts_langs
 import pandas as pd
 import plotly.express as px
 from pypdf import PdfReader
@@ -16,6 +17,26 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+# NotebookLM-style output languages mapped to gTTS language codes where supported
+LANGUAGE_OPTIONS = {
+    "English": "en",
+    "Spanish": "es",
+    "French": "fr",
+    "German": "de",
+    "Italian": "it",
+    "Portuguese": "pt",
+    "Hindi": "hi",
+    "Arabic": "ar",
+    "Japanese": "ja",
+    "Korean": "ko",
+    "Chinese (Simplified)": "zh-CN",
+    "Turkish": "tr",
+    "Russian": "ru",
+    "Dutch": "nl",
+}
+
+SUPPORTED_TTS_LANGS = tts_langs()
 
 # --- CUSTOM MODERN UI/UX CSS ---
 st.markdown(
@@ -65,12 +86,6 @@ st.markdown(
         font-size: 1.1rem;
         margin-bottom: 8px;
     }
-    .flashcard-a {
-        color: #e2e8f0;
-        font-size: 0.98rem;
-        border-top: 1px dashed rgba(255,255,255,0.15);
-        padding-top: 8px;
-    }
 
     /* Storyboard Card */
     .scene-card {
@@ -103,32 +118,28 @@ st.markdown(
 )
 
 # --- SESSION STATE INITIALIZATION ---
-if "source_text" not in st.session_state:
-    st.session_state.source_text = ""
-if "chat_history" not in st.session_state:
-    st.session_state.chat_history = []
-if "podcast_script" not in st.session_state:
-    st.session_state.podcast_script = ""
-if "podcast_audio" not in st.session_state:
-    st.session_state.podcast_audio = None
-if "flashcards" not in st.session_state:
-    st.session_state.flashcards = []
-if "mermaid_code" not in st.session_state:
-    st.session_state.mermaid_code = ""
-if "infographic_data" not in st.session_state:
-    st.session_state.infographic_data = None
-if "video_storyboard" not in st.session_state:
-    st.session_state.video_storyboard = []
-if "quiz_data" not in st.session_state:
-    st.session_state.quiz_data = []
+defaults = {
+    "source_text": "",
+    "chat_history": [],
+    "podcast_script": "",
+    "podcast_audio": None,
+    "flashcards": [],
+    "mermaid_code": "",
+    "infographic_data": None,
+    "video_storyboard": [],
+    "quiz_data": [],
+}
+for k, v in defaults.items():
+    if k not in st.session_state:
+        st.session_state[k] = v
 
 
 # --- HELPER FUNCTIONS ---
-def get_gemini_client(api_key):
+def get_gemini_client(api_key: str) -> genai.Client:
     return genai.Client(api_key=api_key)
 
 
-def generate_ai_response(api_key, prompt):
+def generate_ai_response(api_key: str, prompt: str) -> str:
     client = get_gemini_client(api_key)
     response = client.models.generate_content(
         model="gemini-2.5-flash",
@@ -137,23 +148,32 @@ def generate_ai_response(api_key, prompt):
     return response.text
 
 
-def extract_json(text):
+def extract_json(text: str):
     match = re.search(r"```json\s*(.*?)\s*```", text, re.DOTALL)
     if match:
         text = match.group(1)
     return json.loads(text.strip())
 
 
-def text_to_audio_bytes(text):
+def resolve_tts_lang(selected_language: str) -> str:
+    code = LANGUAGE_OPTIONS.get(selected_language, "en")
+    if code in SUPPORTED_TTS_LANGS:
+        return code
+    base_code = code.split("-")[0]
+    return base_code if base_code in SUPPORTED_TTS_LANGS else "en"
+
+
+def text_to_audio_bytes(text: str, selected_language: str) -> BytesIO:
     clean_text = re.sub(r"[*#`]", "", text)
-    tts = gTTS(text=clean_text, lang="en", slow=False)
+    tts_lang = resolve_tts_lang(selected_language)
+    tts = gTTS(text=clean_text, lang=tts_lang, slow=False)
     fp = BytesIO()
     tts.write_to_fp(fp)
     fp.seek(0)
     return fp
 
 
-def render_mermaid(code):
+def render_mermaid(code: str):
     html_code = f"""
     <div class="mermaid" style="background: #1e293b; padding: 20px; border-radius: 12px; text-align: center;">
         {code}
@@ -166,20 +186,37 @@ def render_mermaid(code):
     components.html(html_code, height=450, scrolling=True)
 
 
-# --- SIDEBAR: API KEY & SOURCES ---
+# --- SIDEBAR: API KEY, LANGUAGE & SOURCES ---
 with st.sidebar:
     st.markdown("## ⚙️ Studio Configuration")
-    api_key = st.text_input(
+    secret_key = ""
+    try:
+        secret_key = st.secrets.get("GEMINI_API_KEY", "")
+    except Exception:
+        secret_key = ""
+
+    api_key_input = st.text_input(
         "🔑 Google AI Studio API Key",
+        value=secret_key,
         type="password",
         placeholder="AIzaSy...",
-        help="Get your free API key from aistudio.google.com",
+        help="Get your API key from Google AI Studio (aistudio.google.com).",
+    )
+    api_key = api_key_input.strip()
+
+    output_language = st.selectbox(
+        "🌐 Output Language",
+        options=list(LANGUAGE_OPTIONS.keys()),
+        index=0,
+        help="Choose the language for AI responses, podcasts, flashcards, storyboards, and quizzes.",
     )
 
     st.divider()
     st.markdown("## 📚 Knowledge Sources")
     uploaded_files = st.file_uploader(
-        "Upload PDF or TXT files", type=["pdf", "txt"], accept_multiple_files=True
+        "Upload PDF or TXT files",
+        type=["pdf", "txt"],
+        accept_multiple_files=True,
     )
     pasted_text = st.text_area(
         "Or Paste Notes / Article Text",
@@ -188,31 +225,33 @@ with st.sidebar:
     )
 
     if st.button(
-        "🚀 Load & Process Sources", use_container_width=True, type="primary"
+        "🚀 Load & Process Sources",
+        use_container_width=True,
+        type="primary",
     ):
         combined_text = ""
         if uploaded_files:
             for file in uploaded_files:
-                if file.name.endswith(".pdf"):
+                if file.name.lower().endswith(".pdf"):
                     reader = PdfReader(file)
                     for page in reader.pages:
                         combined_text += (page.extract_text() or "") + "\n"
                 else:
-                    combined_text += file.read().decode("utf-8") + "\n"
+                    combined_text += file.read().decode("utf-8", errors="ignore") + "\n"
         if pasted_text.strip():
             combined_text += "\n" + pasted_text.strip()
 
         if combined_text.strip():
-            st.session_state.source_text = combined_text[:35000]  # Safe limit
+            st.session_state.source_text = combined_text[:35000]
             st.success(
-                f"✅ Loaded {len(st.session_state.source_text):,} characters into Studio!"
+                f"Loaded {len(st.session_state.source_text):,} characters into Studio."
             )
         else:
-            st.warning("⚠️ Please upload a file or paste some text first.")
+            st.warning("Please upload a file or paste some text first.")
 
     if st.session_state.source_text:
         st.info(
-            f"📄 Active Context: **{len(st.session_state.source_text):,} chars**"
+            f"Active Context: **{len(st.session_state.source_text):,} chars**"
         )
         if st.button("🗑️ Clear Workspace", use_container_width=True):
             for key in list(st.session_state.keys()):
@@ -232,15 +271,17 @@ st.markdown(
 
 if not api_key:
     st.warning(
-        "👈 براہ کرم بائیں جانب سائیڈ بار میں اپنی **Google AI Studio API Key** درج کریں تاکہ ایپ کام شروع کر سکے۔"
+        "Enter your **Google AI Studio API Key** in the sidebar (or set `GEMINI_API_KEY` in Streamlit Secrets) to get started."
     )
     st.stop()
 
 if not st.session_state.source_text:
     st.info(
-        "👈 بائیں جانب سائیڈ بار سے کوئی **PDF فائل اپلوڈ کریں** یا **ٹیکسٹ پیسٹ کر کے 'Load & Process Sources'** پر کلک کریں۔"
+        "Upload a **PDF/TXT file** or paste text in the sidebar, then click **Load & Process Sources**."
     )
     st.stop()
+
+st.caption(f"Current output language: **{output_language}**")
 
 # --- NAVIGATION TABS ---
 tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
@@ -262,21 +303,31 @@ with tab1:
         st.markdown("### ⚡ Quick Actions")
         if st.button("📝 Generate Executive Summary", use_container_width=True):
             with st.spinner("Summarizing sources..."):
-                prompt = f"Create a structured, bulleted executive summary with key takeaways from the following source text:\n\n{st.session_state.source_text}"
+                prompt = (
+                    f"Write all output in {output_language}. "
+                    f"Create a structured, bulleted executive summary with key takeaways from the following source text:\n\n"
+                    f"{st.session_state.source_text}"
+                )
                 summary = generate_ai_response(api_key, prompt)
                 st.session_state.chat_history.append(
                     {"role": "assistant", "content": summary}
                 )
+                st.rerun()
 
         if st.button(
             "👶 Explain Like I'm 5 (ELI5)", use_container_width=True
         ):
             with st.spinner("Simplifying concepts..."):
-                prompt = f"Explain the core concepts of this text in super simple, engaging language as if explaining to a curious beginner, using everyday analogies:\n\n{st.session_state.source_text}"
+                prompt = (
+                    f"Write all output in {output_language}. "
+                    f"Explain the core concepts of this text in super simple, engaging language as if explaining to a curious beginner, using everyday analogies:\n\n"
+                    f"{st.session_state.source_text}"
+                )
                 eli5 = generate_ai_response(api_key, prompt)
                 st.session_state.chat_history.append(
                     {"role": "assistant", "content": eli5}
                 )
+                st.rerun()
 
     with col1:
         st.markdown("### 💬 Chat with Your Knowledge Base")
@@ -287,19 +338,19 @@ with tab1:
                     st.markdown(msg["content"])
 
         user_q = st.chat_input(
-            "Ask anything about your documents (English or Urdu)..."
+            f"Ask anything about your documents (responses in {output_language})..."
         )
         if user_q:
             st.session_state.chat_history.append(
                 {"role": "user", "content": user_q}
             )
             with st.spinner("Analyzing sources..."):
-                prompt = f"""You are an expert research assistant like NotebookLM. Answer the user's question accurately based ONLY on the provided source material. Respond in the same language the user asked in.
-                
-                Source Material:
-                {st.session_state.source_text}
-                
-                User Question: {user_q}"""
+                prompt = (
+                    f"You are an expert research assistant like NotebookLM. Answer the user's question accurately "
+                    f"based ONLY on the provided source material. Write your entire response in {output_language}.\n\n"
+                    f"Source Material:\n{st.session_state.source_text}\n\n"
+                    f"User Question: {user_q}"
+                )
                 ans = generate_ai_response(api_key, prompt)
                 st.session_state.chat_history.append(
                     {"role": "assistant", "content": ans}
@@ -312,7 +363,7 @@ with tab1:
 with tab2:
     st.markdown("### 🎧 AI Deep-Dive Audio Overview (Podcast Style)")
     st.write(
-        "اپنے نوٹس کو دو میزبانوں (Alex اور Maya) کی دلچسپ آڈیو گفتگو میں تبدیل کریں۔"
+        f"Turn your sources into a two-host discussion in **{output_language}** with downloadable MP3 audio."
     )
 
     col_p1, col_p2 = st.columns([1, 2])
@@ -331,17 +382,21 @@ with tab2:
             use_container_width=True,
         ):
             with st.spinner("Writing script & synthesizing voice..."):
-                prompt = f"""Write an engaging, natural 2-minute podcast dialogue between two hosts, Alex and Maya, discussing the key insights from the text below. Style: {tone}. Keep it lively, clear, and insightful. Do not use stage directions like [laughs].
-                
-                Text:
-                {st.session_state.source_text[:15000]}"""
+                prompt = (
+                    f"Write an engaging, natural 2-minute podcast dialogue in {output_language} between two hosts, "
+                    f"Alex and Maya, discussing the key insights from the text below. Style: {tone}. "
+                    f"Keep it lively, clear, and insightful. Do not use stage directions like [laughs].\n\n"
+                    f"Text:\n{st.session_state.source_text[:15000]}"
+                )
                 script = generate_ai_response(api_key, prompt)
                 st.session_state.podcast_script = script
-                st.session_state.podcast_audio = text_to_audio_bytes(script)
+                st.session_state.podcast_audio = text_to_audio_bytes(
+                    script, output_language
+                )
 
     with col_p2:
         if st.session_state.podcast_audio:
-            st.success("🔊 Podcast Ready! Press play below:")
+            st.success("Podcast ready. Play or download below:")
             st.audio(st.session_state.podcast_audio, format="audio/mp3")
             st.download_button(
                 label="⬇️ Download MP3 Podcast",
@@ -363,10 +418,12 @@ with tab3:
         st.markdown("#### 🕸️ Interactive Concept Mind-Map")
         if st.button("Generate Mind-Map", use_container_width=True):
             with st.spinner("Building visual knowledge graph..."):
-                prompt = f"""Create a Mermaid.js mindmap or flowchart (graph TD) representing the main concepts and their relationships from the text below. Return ONLY valid Mermaid code inside ```mermaid ... ``` block, with simple node labels (no special characters like quotes or parentheses inside node text).
-                
-                Text:
-                {st.session_state.source_text[:15000]}"""
+                prompt = (
+                    f"Create a Mermaid.js flowchart (graph TD) representing the main concepts and their relationships "
+                    f"from the text below. Label nodes in {output_language}. Return ONLY valid Mermaid code inside "
+                    f"```mermaid ... ``` block, with simple node labels and no quotes or parentheses inside node text.\n\n"
+                    f"Text:\n{st.session_state.source_text[:15000]}"
+                )
                 res = generate_ai_response(api_key, prompt)
                 match = re.search(r"```mermaid\s*(.*?)\s*```", res, re.DOTALL)
                 code = match.group(1) if match else res
@@ -379,11 +436,13 @@ with tab3:
         st.markdown("#### 📈 Key Metrics & Topic Weight Infographic")
         if st.button("Generate Data Infographic", use_container_width=True):
             with st.spinner("Extracting data points for infographic..."):
-                prompt = f"""Analyze the text and extract 5 to 6 key themes, components, or quantitative metrics with an estimated importance or percentage score (summing around 100). Return ONLY a JSON list inside ```json ... ``` like:
-                [{{"Topic": "Concept A", "Score": 35}}, {{"Topic": "Concept B", "Score": 25}}]
-                
-                Text:
-                {st.session_state.source_text[:15000]}"""
+                prompt = (
+                    f"Analyze the text and extract 5 to 6 key themes, components, or quantitative metrics with an "
+                    f"estimated importance or percentage score (summing around 100). Write the 'Topic' labels in "
+                    f"{output_language}. Return ONLY a JSON list inside ```json ... ``` like:\n"
+                    f'[{{"Topic": "Concept A", "Score": 35}}, {{"Topic": "Concept B", "Score": 25}}]\n\n'
+                    f"Text:\n{st.session_state.source_text[:15000]}"
+                )
                 res = generate_ai_response(api_key, prompt)
                 try:
                     st.session_state.infographic_data = extract_json(res)
@@ -418,11 +477,12 @@ with tab4:
     num_cards = st.slider("Number of Flashcards", 4, 12, 6)
     if st.button("✨ Generate Flashcards", type="primary"):
         with st.spinner("Creating active-recall flashcards..."):
-            prompt = f"""Generate {num_cards} high-yield study flashcards (Question & Answer) from the text below. Return ONLY a JSON list inside ```json ... ``` format:
-            [{{"question": "...", "answer": "..."}}]
-            
-            Text:
-            {st.session_state.source_text[:15000]}"""
+            prompt = (
+                f"Generate {num_cards} high-yield study flashcards (Question & Answer) in {output_language} "
+                f"from the text below. Return ONLY a JSON list inside ```json ... ``` format:\n"
+                f'[{{"question": "...", "answer": "..."}}]\n\n'
+                f"Text:\n{st.session_state.source_text[:15000]}"
+            )
             res = generate_ai_response(api_key, prompt)
             try:
                 st.session_state.flashcards = extract_json(res)
@@ -450,16 +510,18 @@ with tab4:
 with tab5:
     st.markdown("### 🎬 AI Video Explainer & Visual Storyboard")
     st.write(
-        "اپنے مواد سے یوٹیوب ویڈیو یا پریزنٹیشن کے لیے سین بائی سین اسکرپٹ اور ویژول پرامپٹس بنائیں۔"
+        f"Generate a scene-by-scene explainer script and visual prompts in **{output_language}**."
     )
 
     if st.button("🎥 Generate Video Storyboard", type="primary"):
         with st.spinner("Directing scenes & writing narration..."):
-            prompt = f"""Create a 5-scene explainer video storyboard based on the text below. For each scene provide: scene_number, title, visual_prompt (for AI video/image generation), and voiceover_script. Return ONLY a JSON list inside ```json ... ```:
-            [{{"scene_number": 1, "title": "...", "visual_prompt": "...", "voiceover_script": "..."}}]
-            
-            Text:
-            {st.session_state.source_text[:15000]}"""
+            prompt = (
+                f"Create a 5-scene explainer video storyboard in {output_language} based on the text below. "
+                f"For each scene provide: scene_number, title, visual_prompt (for AI video/image generation), "
+                f"and voiceover_script. Return ONLY a JSON list inside ```json ... ```:\n"
+                f'[{{"scene_number": 1, "title": "...", "visual_prompt": "...", "voiceover_script": "..."}}]\n\n'
+                f"Text:\n{st.session_state.source_text[:15000]}"
+            )
             res = generate_ai_response(api_key, prompt)
             try:
                 st.session_state.video_storyboard = extract_json(res)
@@ -486,11 +548,12 @@ with tab6:
     st.markdown("### 🎯 Socratic AI Mastery Quiz")
     if st.button("🧠 Generate Practice Quiz", type="primary"):
         with st.spinner("Preparing assessment questions..."):
-            prompt = f"""Create 5 multiple-choice questions (MCQs) to test deep understanding of the text below. Return ONLY a JSON list inside ```json ... ```:
-            [{{"question": "...", "options": ["A", "B", "C", "D"], "correct_answer": "Exact text of correct option", "explanation": "..."}}]
-            
-            Text:
-            {st.session_state.source_text[:15000]}"""
+            prompt = (
+                f"Create 5 multiple-choice questions (MCQs) in {output_language} to test deep understanding "
+                f"of the text below. Return ONLY a JSON list inside ```json ... ```:\n"
+                f'[{{"question": "...", "options": ["A", "B", "C", "D"], "correct_answer": "Exact text of correct option", "explanation": "..."}}]\n\n'
+                f"Text:\n{st.session_state.source_text[:15000]}"
+            )
             res = generate_ai_response(api_key, prompt)
             try:
                 st.session_state.quiz_data = extract_json(res)
