@@ -1,4 +1,4 @@
-# Notebook Studio — Gemini Study Workspace
+# Cognify Studio AI — Gemini Study Workspace
 
 A modular, NotebookLM-inspired study and research web application built with **Streamlit** and the official **Google GenAI SDK (`google-genai`)**. Add documents, YouTube links, and articles, ask grounded questions, switch output languages dynamically, and generate summaries, flashcards, quizzes, interactive charts, and video storyboards/slideshows.
 
