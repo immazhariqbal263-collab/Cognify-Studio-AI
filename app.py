@@ -38,11 +38,14 @@ except ImportError:
 
 
 APP_TITLE = "Cognify Studio AI — Gemini Study Workspace"
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.8-flash"
 AVAILABLE_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-pro",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-4-carbon",
+    "gemini-4-neon",
+    "Custom model ID...",
 ]
 
 SUPPORTED_LANGUAGES = [
@@ -171,6 +174,7 @@ def init_session_state() -> None:
         "video_data": None,
         "mp4_bytes": None,
         "mp4_error": "",
+        "discovered_models": [],
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -215,6 +219,19 @@ def get_gemini_client(api_key: str) -> genai.Client:
     return genai.Client(api_key=api_key)
 
 
+def list_available_gemini_models(api_key: str) -> List[str]:
+    """Lists Gemini models accessible with the user's API key."""
+    client = get_gemini_client(api_key)
+    names: List[str] = []
+    for m in client.models.list():
+        raw_name = getattr(m, "name", "") or ""
+        clean = raw_name.replace("models/", "").strip()
+        if clean and "gemini" in clean and "embedding" not in clean and "imagen" not in clean and "veo" not in clean:
+            if clean not in names:
+                names.append(clean)
+    return names
+
+
 def _extract_json_from_text(raw_text: str) -> Any:
     """Parses JSON reliably even when wrapped in markdown fences."""
     cleaned = raw_text.strip()
@@ -250,7 +267,7 @@ def call_gemini(
     expect_json: bool = False,
     temperature: float = 0.35,
 ) -> Tuple[Optional[str], Optional[str]]:
-    """Calls Gemini with graceful error handling and fallback to DEFAULT_MODEL."""
+    """Calls Gemini with graceful error handling and fallback across current models."""
     if not api_key:
         return None, (
             "No Gemini API key found. Add GEMINI_API_KEY to .streamlit/secrets.toml "
@@ -265,9 +282,16 @@ def call_gemini(
 
     config = types.GenerateContentConfig(**config_kwargs)
 
-    models_to_try = [model_name]
-    if model_name != DEFAULT_MODEL:
-        models_to_try.append(DEFAULT_MODEL)
+    fallback_candidates = [
+        model_name,
+        DEFAULT_MODEL,
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    ]
+    models_to_try: List[str] = []
+    for candidate in fallback_candidates:
+        if candidate and candidate not in models_to_try:
+            models_to_try.append(candidate)
 
     last_error = ""
     for idx, active_model in enumerate(models_to_try):
@@ -282,7 +306,7 @@ def call_gemini(
             if not text:
                 return None, "Gemini returned an empty response. Try rephrasing or checking your sources."
             if idx > 0:
-                st.toast(f"Fell back to {active_model} after {model_name} was unavailable.", icon="ℹ️")
+                st.toast(f"Used fallback model `{active_model}`.", icon="ℹ️")
             return text, None
 
         except genai_errors.APIError as exc:
@@ -293,14 +317,17 @@ def call_gemini(
                     continue
                 return None, (
                     "Rate limit or quota reached for your Gemini API key. Wait a moment, "
-                    "switch to gemini-2.5-flash-lite, or check AI Studio quota limits."
+                    "switch to a Flash-Lite model, or check Google AI Studio quota limits."
                 )
             if "401" in msg or "403" in msg or "API_KEY_INVALID" in msg:
                 return None, "Invalid Gemini API key or unauthorized access. Verify your key in Google AI Studio."
             if "404" in msg or "NOT_FOUND" in msg:
                 if idx + 1 < len(models_to_try):
                     continue
-                return None, f"Model {active_model} is not available for this API key or endpoint."
+                return None, (
+                    f"Model `{active_model}` is not available for this API key or endpoint. "
+                    "Click 'Check Available Models' in the sidebar to see active models on your key."
+                )
 
         except Exception as exc:
             last_error = str(exc)
@@ -969,13 +996,6 @@ def render_sidebar() -> Tuple[str, str, str]:
         else:
             output_language = lang_choice
 
-        selected_model = st.selectbox(
-            "Gemini Model",
-            options=AVAILABLE_MODELS,
-            index=0,
-            help="Choose a Gemini model; falls back to gemini-2.5-flash if needed.",
-        )
-
         manual_key = st.text_input(
             "Gemini API Key (optional)",
             type="password",
@@ -984,6 +1004,34 @@ def render_sidebar() -> Tuple[str, str, str]:
         )
         api_key = resolve_api_key(manual_key)
         st.caption("🔑 Gemini API key configured." if api_key else "⚠️ API key not yet set.")
+
+        model_options = list(AVAILABLE_MODELS)
+        if st.session_state.discovered_models:
+            for dm in st.session_state.discovered_models:
+                if dm not in model_options:
+                    model_options.insert(len(model_options) - 1, dm)
+
+        model_choice = st.selectbox(
+            "Gemini Model",
+            options=model_options,
+            index=0,
+            help="Choose a current Gemini model or enter a custom model ID.",
+        )
+        if model_choice == "Custom model ID...":
+            custom_model = st.text_input("Custom Model ID", value=DEFAULT_MODEL)
+            selected_model = custom_model.strip() or DEFAULT_MODEL
+        else:
+            selected_model = model_choice
+
+        if api_key and st.button("🔍 Check Available Models", key="btn_check_models", use_container_width=True):
+            with st.spinner("Checking models for your API key..."):
+                try:
+                    found = list_available_gemini_models(api_key)
+                    st.session_state.discovered_models = found
+                    st.success(f"Found {len(found)} Gemini models.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not list models: {exc}")
 
         st.divider()
         st.markdown("### 📚 Study Sources")
