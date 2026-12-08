@@ -13,3 +13,4 @@ Pillow>=10.4.0
 numpy>=1.26.0
 imageio>=2.36.0
 imageio-ffmpeg>=0.5.1
+gTTS>=2.5.3
