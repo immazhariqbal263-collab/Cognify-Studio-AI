@@ -859,4 +859,676 @@ def render_slideshow_mp4(
             img = Image.new("RGB", (width, height), color=(15, 23, 42))
             draw = ImageDraw.Draw(img)
 
-            draw.rectangle([0, 0, width, 10], fill=(9
+            draw.rectangle([0, 0, width, 10], fill=(99, 102, 241))
+            scene_num = scene.get("scene_number", "")
+            duration = max(2, min(int(scene.get("duration_seconds", 6)), 15))
+            badge_text = f"SCENE {scene_num}  •  ~{duration}s"
+            draw.rounded_rectangle([64, 42, 310, 82], radius=8, fill=(30, 41, 59))
+            draw.text((80, 50), badge_text, font=badge_font, fill=(165, 180, 252))
+
+            heading = str(scene.get("heading", ""))
+            heading_lines = _wrap_text(draw, heading, title_font, width - 128)
+            y = 112
+            for line in heading_lines[:2]:
+                draw.text((64, y), line, font=title_font, fill=(248, 250, 252))
+                y += 52
+
+            y += 12
+            draw.line([64, y, width - 64, y], fill=(51, 65, 85), width=2)
+            y += 28
+
+            points = scene.get("on_screen_points") or []
+            if not points and scene.get("narration"):
+                points = [str(scene.get("narration"))]
+
+            for pt in points[:4]:
+                wrapped = _wrap_text(draw, f"• {pt}", bullet_font, width - 150)
+                for wline in wrapped[:3]:
+                    if y < height - 135:
+                        draw.text((76, y), wline, font=bullet_font, fill=(226, 232, 240))
+                        y += 38
+                y += 10
+
+            narration = str(scene.get("narration", ""))
+            if narration:
+                draw.rectangle([0, height - 105, width, height], fill=(2, 6, 23))
+                narr_lines = _wrap_text(draw, narration, sub_font, width - 128)
+                ny = height - 88
+                for nline in narr_lines[:2]:
+                    draw.text((64, ny), nline, font=sub_font, fill=(148, 163, 184))
+                    ny += 32
+
+            arr = np.asarray(img)
+            for _ in range(duration * fps):
+                frames_rgb.append(arr)
+
+        if not frames_rgb:
+            return None, "No video frames were generated."
+
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp:
+            tmp_path = tmp.name
+
+        try:
+            with imageio.get_writer(tmp_path, fps=fps, codec="libx264", quality=7) as writer:
+                for frame in frames_rgb:
+                    writer.append_data(frame)
+
+            with open(tmp_path, "rb") as f:
+                mp4_data = f.read()
+            return mp4_data, None
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    except Exception as exc:
+        return (
+            None,
+            f"MP4 encoding failed in this environment ({exc}). You can still download the full script and storyboard.",
+        )
+
+
+def format_storyboard_markdown(storyboard: Dict[str, Any]) -> str:
+    """Formats a storyboard dict into a clean downloadable Markdown script."""
+    lines: List[str] = [
+        f"# {storyboard.get('video_title', 'Explainer Video Script')}",
+        f"**Target Audience:** {storyboard.get('target_audience', 'General')}",
+        f"**Estimated Duration:** ~{storyboard.get('total_estimated_seconds', 60)} seconds",
+        "",
+    ]
+    for scene in storyboard.get("scenes", []):
+        s_num = scene.get("scene_number", "")
+        s_head = scene.get("heading", "")
+        s_dur = scene.get("duration_seconds", "")
+        lines.append(f"## Scene {s_num}: {s_head} ({s_dur}s)")
+        if scene.get("visual_description"):
+            lines.append(f"- **Visual / Scene Direction:** {scene['visual_description']}")
+        if scene.get("on_screen_points"):
+            lines.append("- **On-Screen Slide Points:**")
+            for pt in scene["on_screen_points"]:
+                lines.append(f"  - {pt}")
+        if scene.get("narration"):
+            lines.append(f"- **Narration / Voiceover:** {scene['narration']}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_sidebar() -> Tuple[str, str, str]:
+    """Renders the source panel, API key/model settings, and output language selector."""
+    with st.sidebar:
+        st.markdown("### ⚙️ Settings & Language")
+
+        lang_choice = st.selectbox(
+            "Output Language",
+            options=SUPPORTED_LANGUAGES,
+            index=0,
+            help="All generated outputs use this language.",
+        )
+        if lang_choice == "Custom...":
+            custom_lang = st.text_input("Specify Target Language", placeholder="e.g., Japanese, Turkish")
+            output_language = custom_lang.strip() or "English"
+        else:
+            output_language = lang_choice
+
+        selected_model = st.selectbox(
+            "Gemini Model",
+            options=AVAILABLE_MODELS,
+            index=0,
+            help="Choose a Gemini model; falls back to gemini-2.5-flash if needed.",
+        )
+
+        manual_key = st.text_input(
+            "Gemini API Key (optional)",
+            type="password",
+            placeholder="AIza...",
+            help="Reads from st.secrets['GEMINI_API_KEY'] or GEMINI_API_KEY env var automatically.",
+        )
+        api_key = resolve_api_key(manual_key)
+        st.caption("🔑 Gemini API key configured." if api_key else "⚠️ API key not yet set.")
+
+        st.divider()
+        st.markdown("### 📚 Study Sources")
+
+        uploaded_files = st.file_uploader(
+            "Upload files (PDF, TXT, MD, CSV, XLSX, DOCX)",
+            type=["pdf", "txt", "md", "csv", "xlsx", "xls", "docx"],
+            accept_multiple_files=True,
+        )
+        if uploaded_files:
+            added_any = False
+            for up in uploaded_files:
+                token = f"{up.name}:{len(up.getvalue())}"
+                if token not in st.session_state.processed_upload_tokens:
+                    src = extract_uploaded_file(up)
+                    st.session_state.processed_upload_tokens.add(token)
+                    if src:
+                        st.session_state.sources.append(src)
+                        added_any = True
+            if added_any:
+                clear_generated_studio_outputs()
+                st.toast("Added uploaded source(s).", icon="✅")
+
+        with st.expander("🎬 Add YouTube Link", expanded=False):
+            yt_url = st.text_input(
+                "YouTube URL",
+                key="yt_url_input",
+                placeholder="https://www.youtube.com/watch?v=...",
+            )
+            if st.button("Fetch Transcript", key="add_yt_btn", use_container_width=True):
+                if yt_url.strip():
+                    with st.spinner("Fetching YouTube transcript..."):
+                        yt_src = fetch_youtube_source(yt_url)
+                    if yt_src:
+                        st.session_state.sources.append(yt_src)
+                        clear_generated_studio_outputs()
+                        st.toast("Added YouTube transcript source.", icon="✅")
+                        st.rerun()
+                else:
+                    st.info("Enter a YouTube URL first.")
+
+        with st.expander("🌐 Add Website URL", expanded=False):
+            web_url = st.text_input(
+                "Article / Webpage URL",
+                key="web_url_input",
+                placeholder="https://example.com/article",
+            )
+            if st.button("Extract Article", key="add_web_btn", use_container_width=True):
+                if web_url.strip():
+                    with st.spinner("Extracting webpage content..."):
+                        web_src = fetch_website_source(web_url)
+                    if web_src:
+                        st.session_state.sources.append(web_src)
+                        clear_generated_studio_outputs()
+                        st.toast("Added website source.", icon="✅")
+                        st.rerun()
+                else:
+                    st.info("Enter a webpage URL first.")
+
+        st.divider()
+
+        sources: List[StudySource] = st.session_state.sources
+        st.markdown(f"**Active Sources ({len(sources)})**")
+
+        if not sources:
+            st.info("No sources added yet. Upload a file or add a YouTube or website link above.")
+        else:
+            if st.button("🗑️ Clear All Sources", key="clear_all_sources_btn", use_container_width=True):
+                st.session_state.sources = []
+                st.session_state.processed_upload_tokens = set()
+                st.session_state.chat_history = []
+                clear_generated_studio_outputs()
+                st.rerun()
+
+            remove_idx: Optional[int] = None
+            for i, src in enumerate(sources):
+                note_html = f'<div class="source-meta">{src.note}</div>' if src.note else ""
+                meta_line = f"{src.source_type} • {src.status} • {src.word_count:,} words ({src.char_count:,} chars)"
+                st.markdown(
+                    f'<div class="source-card"><div class="source-title">{src.title}</div>'
+                    f'<div class="source-meta">{meta_line}</div>{note_html}</div>',
+                    unsafe_allow_html=True,
+                )
+                if st.button("Remove", key=f"remove_src_{i}", use_container_width=True):
+                    remove_idx = i
+
+            if remove_idx is not None:
+                st.session_state.sources.pop(remove_idx)
+                clear_generated_studio_outputs()
+                st.rerun()
+
+    return api_key, selected_model, output_language
+
+
+def render_chat_tab(api_key: str, model_name: str, language: str, context: str) -> None:
+    """Renders grounded Q&A over added sources."""
+    st.markdown("#### 💬 Grounded Source Q&A")
+    st.caption(f"Answers are grounded in your active sources and written in **{language}**.")
+
+    if not context:
+        st.info("Add at least one study source in the sidebar to ask questions grounded in your material.")
+        return
+
+    for msg in st.session_state.chat_history:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+
+    user_prompt = st.chat_input("Ask a question about your sources...")
+    if user_prompt:
+        st.session_state.chat_history.append({"role": "user", "content": user_prompt})
+        with st.chat_message("user"):
+            st.markdown(user_prompt)
+
+        recent_history = st.session_state.chat_history[-6:]
+        history_lines = [f"{item['role'].upper()}: {item['content']}" for item in recent_history]
+        history_text = "\n".join(history_lines)
+
+        grounded_prompt = (
+            f"You are a helpful study assistant. Answer the user's question in **{language}** "
+            f"using ONLY the provided sources.\n"
+            f"If the answer cannot be found in the sources, state clearly that the sources do not cover that point.\n"
+            f"Reference source titles when citing facts.\n\n"
+            f"RECENT CONVERSATION:\n{history_text}\n\n"
+            f"SOURCES:\n{context}"
+        )
+
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking from your sources..."):
+                answer, err = call_gemini(api_key, model_name, grounded_prompt, temperature=0.25)
+            if err:
+                st.error(err)
+            else:
+                st.markdown(answer)
+                st.session_state.chat_history.append({"role": "assistant", "content": answer})
+
+
+def render_summary_tab(api_key: str, model_name: str, language: str, context: str) -> None:
+    """Renders structured summary, key takeaways, core concepts, and highlights."""
+    col_a, col_b = st.columns([3, 1])
+    with col_a:
+        st.markdown("#### 📝 Study Summary & Key Concepts")
+        st.caption(f"Generated in **{language}** from your active sources.")
+    with col_b:
+        gen_clicked = st.button("Generate Summary", key="btn_gen_summary", type="primary", use_container_width=True)
+
+    if not context:
+        st.info("Add at least one source in the sidebar to generate a summary.")
+        return
+
+    if gen_clicked:
+        with st.spinner(f"Generating structured summary in {language}..."):
+            data, err = generate_summary(api_key, model_name, context, language)
+        if err:
+            st.error(err)
+        else:
+            st.session_state.summary_data = data
+            st.toast("Summary ready.", icon="📝")
+
+    data = st.session_state.summary_data
+    if not data:
+        st.info("Click **Generate Summary** to create an executive overview, core concepts, and bulleted highlights.")
+        return
+
+    st.subheader(data.get("title", "Study Summary"))
+    st.markdown("**Executive Summary**")
+    st.write(data.get("executive_summary", ""))
+
+    takeaways = data.get("key_takeaways") or []
+    if takeaways:
+        st.markdown("**Key Takeaways**")
+        for item in takeaways:
+            st.markdown(f"- {item}")
+
+    concepts = data.get("core_concepts") or []
+    if concepts:
+        st.markdown("**Core Concepts**")
+        for concept_item in concepts:
+            c_title = concept_item.get("concept", "Concept")
+            c_exp = concept_item.get("explanation", "")
+            c_src = concept_item.get("source", "")
+            src_badge = f" — *Source: {c_src}*" if c_src else ""
+            st.markdown(f"- **{c_title}:** {c_exp}{src_badge}")
+
+    highlights = data.get("bulleted_highlights") or []
+    if highlights:
+        st.markdown("**Bulleted Highlights**")
+        for h in highlights:
+            st.markdown(f"* {h}")
+
+
+def render_flashcards_tab(api_key: str, model_name: str, language: str, context: str) -> None:
+    """Renders interactive study flashcards with flip/reveal, navigation, and export."""
+    c1, c2, c3 = st.columns([2.5, 1, 1])
+    with c1:
+        st.markdown("#### 🃏 Interactive Flashcards")
+        st.caption(f"Study cards in **{language}** with category and difficulty tags.")
+    with c2:
+        card_count = st.number_input(
+            "Cards",
+            min_value=4,
+            max_value=20,
+            value=8,
+            step=2,
+            label_visibility="collapsed",
+        )
+    with c3:
+        gen_clicked = st.button("Generate Cards", key="btn_gen_cards", type="primary", use_container_width=True)
+
+    if not context:
+        st.info("Add at least one source in the sidebar to generate flashcards.")
+        return
+
+    if gen_clicked:
+        with st.spinner(f"Creating {int(card_count)} flashcards in {language}..."):
+            cards, err = generate_flashcards(api_key, model_name, context, language, count=int(card_count))
+        if err:
+            st.error(err)
+        else:
+            st.session_state.flashcards_data = cards
+            st.session_state.flashcard_index = 0
+            st.session_state.flashcard_revealed = False
+            st.toast("Flashcards generated.", icon="🃏")
+
+    cards = st.session_state.flashcards_data
+    if not cards:
+        st.info("Click **Generate Cards** to build an interactive flashcard deck.")
+        return
+
+    idx = max(0, min(st.session_state.flashcard_index, len(cards) - 1))
+    st.session_state.flashcard_index = idx
+    card = cards[idx]
+
+    category = card.get("category", "General")
+    difficulty = card.get("difficulty", "Standard")
+    front_text = card.get("front", "")
+    back_text = card.get("back", "")
+
+    st.markdown(
+        f'<div class="flashcard-box"><div class="flashcard-label">Card {idx + 1} of {len(cards)} • {category} • {difficulty}</div>'
+        f'<div style="font-size: 1.15rem; font-weight: 600; color: #0f172a;">{front_text}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    if st.session_state.flashcard_revealed:
+        st.success(f"**Answer:** {back_text}")
+
+    nav1, nav2, nav3 = st.columns([1, 1, 1])
+    with nav1:
+        if st.button("⬅️ Previous", key="fc_prev", use_container_width=True, disabled=(idx == 0)):
+            st.session_state.flashcard_index = idx - 1
+            st.session_state.flashcard_revealed = False
+            st.rerun()
+    with nav2:
+        flip_label = "Hide Answer" if st.session_state.flashcard_revealed else "Flip / Reveal Answer"
+        if st.button(flip_label, key="fc_flip", use_container_width=True):
+            st.session_state.flashcard_revealed = not st.session_state.flashcard_revealed
+            st.rerun()
+    with nav3:
+        if st.button("Next ➡️", key="fc_next", use_container_width=True, disabled=(idx >= len(cards) - 1)):
+            st.session_state.flashcard_index = idx + 1
+            st.session_state.flashcard_revealed = False
+            st.rerun()
+
+    st.download_button(
+        label="📥 Export Flashcards (JSON)",
+        data=json.dumps(cards, ensure_ascii=False, indent=2).encode("utf-8"),
+        file_name="flashcards.json",
+        mime="application/json",
+    )
+
+
+def render_quiz_tab(api_key: str, model_name: str, language: str, context: str) -> None:
+    """Renders an interactive multiple-choice quiz with answer checking, scoring, and explanations."""
+    c1, c2, c3 = st.columns([2.5, 1, 1])
+    with c1:
+        st.markdown("#### 🧠 Practice Quiz")
+        st.caption(f"Test your understanding in **{language}** with instant feedback.")
+    with c2:
+        num_q = st.number_input(
+            "Questions",
+            min_value=3,
+            max_value=12,
+            value=5,
+            step=1,
+            label_visibility="collapsed",
+        )
+    with c3:
+        gen_clicked = st.button("Generate Quiz", key="btn_gen_quiz", type="primary", use_container_width=True)
+
+    if not context:
+        st.info("Add at least one source in the sidebar to generate a quiz.")
+        return
+
+    if gen_clicked:
+        with st.spinner(f"Generating {int(num_q)}-question quiz in {language}..."):
+            questions, err = generate_quiz(api_key, model_name, context, language, num_questions=int(num_q))
+        if err:
+            st.error(err)
+        else:
+            st.session_state.quiz_data = questions
+            st.session_state.quiz_answers = {}
+            st.session_state.quiz_submitted = False
+            st.toast("Quiz generated.", icon="🧠")
+
+    questions = st.session_state.quiz_data
+    if not questions:
+        st.info("Click **Generate Quiz** to create a grounded multiple-choice quiz.")
+        return
+
+    for q_idx, q in enumerate(questions):
+        options = q.get("options") or []
+        if not options:
+            continue
+        q_label = f"Q{q_idx + 1}. {q.get('question', '')}"
+        st.markdown(f'<div class="quiz-card"><strong>{q_label}</strong></div>', unsafe_allow_html=True)
+
+        prev_choice = st.session_state.quiz_answers.get(q_idx)
+        default_idx = options.index(prev_choice) if prev_choice in options else 0
+
+        selected = st.radio(
+            f"Select an answer for Q{q_idx + 1}:",
+            options=options,
+            index=default_idx,
+            key=f"quiz_q_{q_idx}",
+            label_visibility="collapsed",
+        )
+        st.session_state.quiz_answers[q_idx] = selected
+
+        if st.session_state.quiz_submitted:
+            correct_idx = int(q.get("correct_index", 0))
+            correct_idx = max(0, min(correct_idx, len(options) - 1))
+            correct_option = options[correct_idx]
+            explanation = q.get("explanation", "")
+
+            if selected == correct_option:
+                st.success(f"Correct! {explanation}")
+            else:
+                st.error(f"Incorrect. Correct answer: **{correct_option}**. {explanation}")
+
+    col_sub, col_reset = st.columns([1, 1])
+    with col_sub:
+        if st.button("✅ Check Answers & Score", key="btn_submit_quiz", type="primary", use_container_width=True):
+            st.session_state.quiz_submitted = True
+            st.rerun()
+    with col_reset:
+        if st.button("🔄 Reset Quiz", key="btn_reset_quiz", use_container_width=True):
+            st.session_state.quiz_answers = {}
+            st.session_state.quiz_submitted = False
+            st.rerun()
+
+    if st.session_state.quiz_submitted:
+        score = 0
+        for q_idx, q in enumerate(questions):
+            options = q.get("options") or []
+            if options:
+                c_idx = max(0, min(int(q.get("correct_index", 0)), len(options) - 1))
+                if st.session_state.quiz_answers.get(q_idx) == options[c_idx]:
+                    score += 1
+        st.metric("Quiz Score", f"{score} / {len(questions)}")
+
+
+def render_charts_tab(api_key: str, model_name: str, language: str, context: str) -> None:
+    """Renders interactive Plotly charts from extracted data or qualitative theme weights."""
+    col_a, col_b = st.columns([3, 1])
+    with col_a:
+        st.markdown("#### 📊 Graphs & Source Charts")
+        st.caption(f"Extracts quantitative metrics or core concept weights in **{language}**.")
+    with col_b:
+        gen_clicked = st.button("Generate Chart", key="btn_gen_chart", type="primary", use_container_width=True)
+
+    if not context:
+        st.info("Add at least one source in the sidebar to generate a chart.")
+        return
+
+    if gen_clicked:
+        with st.spinner(f"Analyzing data and building chart in {language}..."):
+            spec, err = generate_chart_spec(api_key, model_name, context, language)
+        if err:
+            st.error(err)
+        else:
+            st.session_state.chart_data = spec
+            st.toast("Chart generated.", icon="📊")
+
+    spec = st.session_state.chart_data
+    if not spec:
+        st.info("Click **Generate Chart** to visualize metrics, comparisons, or key source themes.")
+        return
+
+    if spec.get("is_qualitative_estimate"):
+        st.info(
+            "Your sources appear largely qualitative or conceptual, so this chart shows relative topic/theme weight "
+            "estimated from source emphasis rather than raw measured statistics."
+        )
+
+    fig = render_plotly_chart(spec)
+    st.plotly_chart(fig, use_container_width=True)
+
+    if spec.get("insight_note"):
+        st.markdown(f"**Insight:** {spec['insight_note']}")
+
+    with st.expander("View Extracted Chart Data"):
+        st.dataframe(pd.DataFrame(spec.get("points", [])), use_container_width=True)
+
+
+def render_video_tab(api_key: str, model_name: str, language: str, context: str) -> None:
+    """Renders a scene-by-scene explainer video script/storyboard and optional slideshow MP4."""
+    c1, c2, c3 = st.columns([2.5, 1, 1])
+    with c1:
+        st.markdown("#### 🎬 Video Script, Storyboard & Slideshow MP4")
+        st.caption(
+            f"Produces a multi-scene script and storyboard in **{language}**, "
+            "plus a downloadable slide MP4 when supported."
+        )
+    with c2:
+        scenes_count = st.number_input(
+            "Scenes",
+            min_value=3,
+            max_value=8,
+            value=5,
+            step=1,
+            label_visibility="collapsed",
+        )
+    with c3:
+        gen_clicked = st.button("Generate Video", key="btn_gen_video", type="primary", use_container_width=True)
+
+    if not context:
+        st.info("Add at least one source in the sidebar to generate a video script and slideshow.")
+        return
+
+    if gen_clicked:
+        with st.spinner(f"Writing {int(scenes_count)}-scene video storyboard in {language}..."):
+            storyboard, err = generate_video_storyboard(
+                api_key, model_name, context, language, num_scenes=int(scenes_count)
+            )
+
+        if err:
+            st.error(err)
+        else:
+            st.session_state.video_data = storyboard
+            st.session_state.mp4_bytes = None
+            st.session_state.mp4_error = ""
+
+            with st.spinner("Rendering slide slideshow MP4..."):
+                mp4_bytes, mp4_err = render_slideshow_mp4(storyboard)
+            st.session_state.mp4_bytes = mp4_bytes
+            st.session_state.mp4_error = mp4_err or ""
+            st.toast("Video storyboard ready.", icon="🎬")
+
+    storyboard = st.session_state.video_data
+    if not storyboard:
+        st.info("Click **Generate Video** to create a scene-by-scene narration script, visual cues, and slide MP4.")
+        return
+
+    st.subheader(storyboard.get("video_title", "Explainer Video"))
+    st.caption(
+        f"Audience: {storyboard.get('target_audience', 'Learners')} • "
+        f"Estimated Runtime: ~{storyboard.get('total_estimated_seconds', 60)}s"
+    )
+
+    if st.session_state.mp4_bytes:
+        st.video(st.session_state.mp4_bytes)
+        st.download_button(
+            label="📥 Download Slideshow MP4",
+            data=st.session_state.mp4_bytes,
+            file_name="explainer_slides.mp4",
+            mime="video/mp4",
+        )
+    elif st.session_state.mp4_error:
+        st.warning(st.session_state.mp4_error)
+
+    script_md = format_storyboard_markdown(storyboard)
+    st.download_button(
+        label="📄 Download Full Script & Storyboard (.md)",
+        data=script_md.encode("utf-8"),
+        file_name="video_storyboard.md",
+        mime="text/markdown",
+    )
+
+    st.markdown("---")
+    for scene in storyboard.get("scenes", []):
+        s_num = scene.get("scene_number", "")
+        s_head = scene.get("heading", "")
+        s_dur = scene.get("duration_seconds", "")
+        with st.expander(f"Scene {s_num}: {s_head} (~{s_dur}s)", expanded=(s_num == 1)):
+            if scene.get("visual_description"):
+                st.markdown(f"**Visual Direction:** {scene['visual_description']}")
+            if scene.get("on_screen_points"):
+                st.markdown("**On-Screen Slide Bullets:**")
+                for pt in scene["on_screen_points"]:
+                    st.markdown(f"- {pt}")
+            if scene.get("narration"):
+                st.markdown(f"**Narration / Voiceover:** {scene['narration']}")
+
+
+def main() -> None:
+    st.set_page_config(
+        page_title=APP_TITLE,
+        page_icon="📚",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
+    inject_custom_css()
+    init_session_state()
+
+    api_key, selected_model, output_language = render_sidebar()
+
+    st.markdown(
+        f'<div class="studio-header"><div class="studio-title">📚 {APP_TITLE}</div>'
+        f'<div class="studio-subtitle">Grounded Q&amp;A, summaries, flashcards, quizzes, charts, and video storyboards • '
+        f'Model: <strong>{selected_model}</strong> • Language: <strong>{output_language}</strong></div></div>',
+        unsafe_allow_html=True,
+    )
+
+    sources: List[StudySource] = st.session_state.sources
+    context = build_grounded_context(sources) if sources else ""
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Active Sources", len(sources))
+    m2.metric("Total Source Words", f"{sum(s.word_count for s in sources):,}")
+    m3.metric("Output Language", output_language)
+
+    tab_chat, tab_summary, tab_cards, tab_quiz, tab_charts, tab_video = st.tabs(
+        [
+            "💬 Chat & Q&A",
+            "📝 Summary",
+            "🃏 Flashcards",
+            "🧠 Quiz",
+            "📊 Graphs & Charts",
+            "🎬 Video",
+        ]
+    )
+
+    with tab_chat:
+        render_chat_tab(api_key, selected_model, output_language, context)
+    with tab_summary:
+        render_summary_tab(api_key, selected_model, output_language, context)
+    with tab_cards:
+        render_flashcards_tab(api_key, selected_model, output_language, context)
+    with tab_quiz:
+        render_quiz_tab(api_key, selected_model, output_language, context)
+    with tab_charts:
+        render_charts_tab(api_key, selected_model, output_language, context)
+    with tab_video:
+        render_video_tab(api_key, selected_model, output_language, context)
+
+
+if __name__ == "__main__":
+    main()
