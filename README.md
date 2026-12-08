@@ -1,18 +1,12 @@
 # Cognify Studio AI — Gemini Study Workspace
 
-A modular, NotebookLM-inspired study and research web application built with **Streamlit** and the official **Google GenAI SDK (`google-genai`)**. Add documents, YouTube links, and articles, ask grounded questions, switch output languages dynamically, and generate summaries, flashcards, quizzes, interactive charts, and video storyboards/slideshows.
-
-## Features
-
-- **Multi-Source Ingestion:** Upload **PDF**, **TXT**, **Markdown**, **CSV/Excel**, **DOCX**, **YouTube** transcripts, and **Website** articles with word/character counts and source management.
-- **Dynamic Output Language Switching:** Generate outputs in **English**, **Urdu / اردو**, **Spanish / Español**, **Arabic / العربية**, **French / Français**, **German / Deutsch**, **Hindi / हिन्दी**, or any **Custom** language.
-- **Studio Workspace:** Grounded **Chat & Q&A**, **Summary**, **Flashcards** (with JSON export), **Quiz** (with instant scoring and explanations), **Graphs & Charts** (Plotly charts from extracted metrics or qualitative concept weights), and **Video** (scene-by-scene storyboard, Markdown export, and MP4 slide video).
+A modular, NotebookLM-inspired study and research web application built with **Streamlit** and the official **Google GenAI SDK (`google-genai`)**.
 
 ## Model Selection & Free-Tier Note
 
-Defaults to `gemini-2.5-flash` with UI selection for `gemini-2.5-flash-lite` and `gemini-2.5-pro`, plus automatic fallback to `gemini-2.5-flash`. Check Google AI Studio documentation for current model availability and free-tier quotas.
+Defaults to `gemini-3.8-flash`, with options for `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-4-carbon`, `gemini-4-neon`, a **Custom model ID** field, and a **Check Available Models** button in the sidebar that queries `client.models.list()` for your API key. Older models like `gemini-2.5-flash` are deprecated/retired, so check Google AI Studio for current model availability and free-tier quotas.
 
-## Local Setup & Deployment
+## Setup & Deployment
 
 1. Install dependencies:
    ```bash
